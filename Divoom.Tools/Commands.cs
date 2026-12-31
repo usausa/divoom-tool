@@ -117,6 +117,24 @@ public abstract class BaseHostCommand
 {
     [Option<string>("--host", "-h", Description = "Host", Required = true)]
     public string Host { get; set; } = default!;
+
+    protected static bool ParseSwitch(string name, string value) =>
+        value switch
+        {
+            "on" => true,
+            "off" => false,
+            _ => throw new DivoomException($"Invalid {name}. {name}=[{value}]")
+        };
+
+    protected static int[] ParseLcdArray(string value)
+    {
+        if (value.Any(static x => x is not ('0' or '1')))
+        {
+            throw new DivoomException($"Invalid array. array=[{value}]");
+        }
+
+        return [.. value.Select(static x => x - '0')];
+    }
 }
 
 //--------------------------------------------------------------------------------
@@ -187,10 +205,11 @@ public sealed class ChannelCommand : BaseHostCommand, ICommandHandler
         var result = await client.SetChannelIndexAsync(
             Type switch
             {
+                "clock" => IndexType.Clock,
                 "cloud" => IndexType.Cloud,
                 "equalizer" => IndexType.Equalizer,
                 "custom" => IndexType.Custom,
-                _ => IndexType.Clock
+                _ => throw new DivoomException($"Invalid type. type=[{Type}]")
             });
         result.EnsureSuccessStatus();
     }
@@ -224,7 +243,7 @@ public sealed class Lcd5ListCommand : ICommandHandler
 [Command("info", "Get lcd independence information")]
 public sealed class Lcd5InfoCommand : ICommandHandler
 {
-    [Option<string>("--device", "-d", Description = "Device id", Required = true)]
+    [Option<int>("--device", "-d", Description = "Device id", Required = true)]
     public int Device { get; set; }
 
     public async ValueTask ExecuteAsync(CommandContext context)
@@ -264,7 +283,8 @@ public sealed class Lcd5ChannelCommand : BaseHostCommand, ICommandHandler
             Type switch
             {
                 "whole" or "w" => Lcd5ChannelType.Whole,
-                _ => Lcd5ChannelType.Independence
+                "independence" or "i" => Lcd5ChannelType.Independence,
+                _ => throw new DivoomException($"Invalid type. type=[{Type}]")
             },
             Lcd);
         result.EnsureSuccessStatus();
@@ -535,6 +555,11 @@ public sealed class TimerStartCommand : BaseHostCommand, ICommandHandler
 
     public async ValueTask ExecuteAsync(CommandContext context)
     {
+        if (Second < 0)
+        {
+            throw new DivoomException($"Second must not be negative. second=[{Second}]");
+        }
+
         using var client = new DivoomClient(Host);
         var result = await client.TimerToolAsync(true, Second);
         result.EnsureSuccessStatus();
@@ -681,6 +706,18 @@ public sealed class ImageDrawCommand : BaseHostCommand, ICommandHandler
 
     public async ValueTask ExecuteAsync(CommandContext context)
     {
+        await using var stream = System.IO.File.OpenRead(File);
+        using var bitmap = SKBitmap.Decode(stream);
+        if (bitmap is null)
+        {
+            throw new DivoomException($"Image format is not supported. file=[{File}]");
+        }
+
+        if ((bitmap.Width != bitmap.Height) || (bitmap.Width is not (16 or 32 or 64)))
+        {
+            throw new DivoomException($"Image size must be 16x16, 32x32 or 64x64. size=[{bitmap.Width}x{bitmap.Height}]");
+        }
+
         using var client = new DivoomClient(Host);
 
         if (!Id.HasValue)
@@ -690,8 +727,6 @@ public sealed class ImageDrawCommand : BaseHostCommand, ICommandHandler
             Id = idResult.PictureId;
         }
 
-        await using var stream = System.IO.File.OpenRead(File);
-        using var bitmap = SKBitmap.Decode(stream);
         var buffer = new byte[bitmap.Width * bitmap.Height * 3];
         for (var y = 0; y < bitmap.Height; y++)
         {
@@ -725,7 +760,15 @@ public sealed class ImageFillCommand : BaseHostCommand, ICommandHandler
 
     public async ValueTask ExecuteAsync(CommandContext context)
     {
-        var c = SKColor.Parse(Color);
+        if (Size is not (16 or 32 or 64))
+        {
+            throw new DivoomException($"Size must be 16, 32 or 64. size=[{Size}]");
+        }
+
+        if (!SKColor.TryParse(Color, out var c))
+        {
+            throw new DivoomException($"Invalid color. color=[{Color}]");
+        }
 
         using var client = new DivoomClient(Host);
 
@@ -819,7 +862,7 @@ public sealed class RemoteDrawCommand : BaseHostCommand, ICommandHandler
         using var client = new DivoomClient(Host);
         var result = await client.SendRemoteAsync(
             Id,
-            !String.IsNullOrEmpty(Array) ? [.. Array.ToCharArray().Select(static x => Int32.Parse(x.ToString()))] : null);
+            !String.IsNullOrEmpty(Array) ? ParseLcdArray(Array) : null);
         result.EnsureSuccessStatus();
     }
 }
@@ -876,14 +919,16 @@ public sealed class TextDrawCommand : BaseHostCommand, ICommandHandler
             Text,
             Alignment switch
             {
+                "l" or "left" => TextAlignment.Left,
                 "m" or "middle" => TextAlignment.Middle,
                 "r" or "right" => TextAlignment.Right,
-                _ => TextAlignment.Left
+                _ => throw new DivoomException($"Invalid alignment. alignment=[{Alignment}]")
             },
             Direction switch
             {
-                "m" or "middle" => TextDirection.Right,
-                _ => TextDirection.Left
+                "l" or "left" => TextDirection.Left,
+                "r" or "right" => TextDirection.Right,
+                _ => throw new DivoomException($"Invalid direction. direction=[{Direction}]")
             },
             Speed);
         result.EnsureSuccessStatus();
@@ -914,9 +959,13 @@ public sealed class DisplayCommand : BaseHostCommand, ICommandHandler
     {
         var json = await System.IO.File.ReadAllTextAsync(File);
         var list = JsonSerializer.Deserialize<DrawItem[]>(json);
+        if (list is null)
+        {
+            throw new DivoomException($"Item list is empty. file=[{File}]");
+        }
 
         using var client = new DivoomClient(Host);
-        var result = await client.SendItemListAsync(list!);
+        var result = await client.SendItemListAsync(list);
         result.EnsureSuccessStatus();
     }
 }
@@ -942,9 +991,10 @@ public sealed class GifPlayCommand : BaseHostCommand, ICommandHandler
         var result = await client.PlayGifAsync(
             Type switch
             {
+                "n" or "net" => PlayFileType.Net,
                 "d" or "directory" => PlayFileType.Folder,
                 "f" or "file" => PlayFileType.File,
-                _ => PlayFileType.Net
+                _ => throw new DivoomException($"Invalid type. type=[{Type}]")
             },
             Name);
         result.EnsureSuccessStatus();
@@ -964,7 +1014,7 @@ public sealed class GifArrayCommand : BaseHostCommand, ICommandHandler
     {
         using var client = new DivoomClient(Host);
         var result = await client.PlayGifArrayAsync(
-            [.. Array.ToCharArray().Select(static x => Int32.Parse(x.ToString()))],
+            ParseLcdArray(Array),
             Urls.Split(','));
         result.EnsureSuccessStatus();
     }
@@ -1044,13 +1094,13 @@ public sealed class WeatherCommand : BaseHostCommand, ICommandHandler
         result.EnsureSuccessStatus();
 
         Console.WriteLine($"Weather: {result.Weather}");
-        Console.WriteLine($"CurrentTemperature: {result.CurrentTemperature}");
-        Console.WriteLine($"MinTemperature: {result.MinTemperature}");
-        Console.WriteLine($"MaxTemperature: {result.MaxTemperature}");
-        Console.WriteLine($"Pressure: {result.Pressure}");
-        Console.WriteLine($"Humidity: {result.Humidity}");
-        Console.WriteLine($"Visibility: {result.Visibility}");
-        Console.WriteLine($"WindSpeed: {result.WindSpeed}");
+        Console.WriteLine(FormattableString.Invariant($"CurrentTemperature: {result.CurrentTemperature}"));
+        Console.WriteLine(FormattableString.Invariant($"MinTemperature: {result.MinTemperature}"));
+        Console.WriteLine(FormattableString.Invariant($"MaxTemperature: {result.MaxTemperature}"));
+        Console.WriteLine(FormattableString.Invariant($"Pressure: {result.Pressure}"));
+        Console.WriteLine(FormattableString.Invariant($"Humidity: {result.Humidity}"));
+        Console.WriteLine(FormattableString.Invariant($"Visibility: {result.Visibility}"));
+        Console.WriteLine(FormattableString.Invariant($"WindSpeed: {result.WindSpeed}"));
     }
 }
 
@@ -1089,7 +1139,7 @@ public sealed class ScreenCommand : BaseHostCommand, ICommandHandler
     public async ValueTask ExecuteAsync(CommandContext context)
     {
         using var client = new DivoomClient(Host);
-        var result = await client.SwitchScreenAsync(Mode == "on");
+        var result = await client.SwitchScreenAsync(ParseSwitch("mode", Mode));
         result.EnsureSuccessStatus();
     }
 }
@@ -1126,10 +1176,11 @@ public sealed class RotationCommand : BaseHostCommand, ICommandHandler
         var result = await client.SetScreenRotationAsync(
             Angle switch
             {
+                0 => RotationAngle.None,
                 90 => RotationAngle.Rotate90,
                 180 => RotationAngle.Rotate180,
                 270 => RotationAngle.Rotate270,
-                _ => 0
+                _ => throw new DivoomException($"Invalid angle. angle=[{Angle}]")
             });
         result.EnsureSuccessStatus();
     }
@@ -1147,7 +1198,7 @@ public sealed class MirrorCommand : BaseHostCommand, ICommandHandler
     public async ValueTask ExecuteAsync(CommandContext context)
     {
         using var client = new DivoomClient(Host);
-        var result = await client.SetMirrorModeAsync(Mode == "on");
+        var result = await client.SetMirrorModeAsync(ParseSwitch("mode", Mode));
         result.EnsureSuccessStatus();
     }
 }
@@ -1164,7 +1215,7 @@ public sealed class HighlightCommand : BaseHostCommand, ICommandHandler
     public async ValueTask ExecuteAsync(CommandContext context)
     {
         using var client = new DivoomClient(Host);
-        var result = await client.SetHighlightModeAsync(Mode == "on");
+        var result = await client.SetHighlightModeAsync(ParseSwitch("mode", Mode));
         result.EnsureSuccessStatus();
     }
 }
@@ -1225,16 +1276,17 @@ public sealed class RgbCommand : BaseHostCommand, ICommandHandler
         var result = await client.SetRgbInformationAsync(
             Brightness,
             Color.StartsWith('#') ? Color : "#" + Color,
-            Light == "on",
-            Key == "on",
-            Cycle == "on",
+            ParseSwitch("light", Light),
+            ParseSwitch("key", Key),
+            ParseSwitch("cycle", Cycle),
             Index switch
             {
+                "all" => LightIndex.All,
                 "edge" => LightIndex.Edge,
                 "back" => LightIndex.Backlight,
-                _ => LightIndex.All
+                _ => throw new DivoomException($"Invalid index. index=[{Index}]")
             },
-            Effect.Split(',').Select(Int32.Parse));
+            Effect.Split(',').Select(static x => Int32.Parse(x, CultureInfo.InvariantCulture)));
         result.EnsureSuccessStatus();
     }
 }
@@ -1336,8 +1388,9 @@ public sealed class TemperatureCommand : BaseHostCommand, ICommandHandler
         var result = await client.ConfigTemperatureModeAsync(
             Mode switch
             {
+                "c" or "celsius" => TemperatureMode.Celsius,
                 "f" or "fahrenheit" => TemperatureMode.Fahrenheit,
-                _ => TemperatureMode.Celsius
+                _ => throw new DivoomException($"Invalid mode. mode=[{Mode}]")
             });
         result.EnsureSuccessStatus();
     }
@@ -1358,8 +1411,9 @@ public sealed class HourCommand : BaseHostCommand, ICommandHandler
         var result = await client.ConfigHourModeAsync(
             Mode switch
             {
+                "12" => HourMode.Hour12,
                 "24" => HourMode.Hour24,
-                _ => HourMode.Hour12
+                _ => throw new DivoomException($"Invalid mode. mode=[{Mode}]")
             });
         result.EnsureSuccessStatus();
     }

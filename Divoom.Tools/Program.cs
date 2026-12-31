@@ -18,8 +18,9 @@ builder.ConfigureCommands(commands =>
         });
     });
 
+    commands.AddGlobalFilter<ExceptionFilter>();
     commands.AddCommands();
 });
 
-var host = builder.Build();
+await using var host = builder.Build();
 return await host.RunAsync();

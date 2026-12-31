@@ -2,6 +2,7 @@ namespace Divoom.Client;
 
 using System;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 #pragma warning disable CA2234
 public sealed class DivoomClient : IDisposable
@@ -9,6 +10,14 @@ public sealed class DivoomClient : IDisposable
     private const string PostUrl = "post";
 
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
+
+    private static readonly JsonSerializerOptions RequestOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    private static readonly HttpClient ServiceClient = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+    {
+        BaseAddress = new("http://app.divoom-gz.com"),
+        Timeout = DefaultTimeout
+    };
 
     private readonly HttpClient client = new() { Timeout = DefaultTimeout };
 
@@ -30,7 +39,7 @@ public sealed class DivoomClient : IDisposable
     }
 
     private static StringContent CreateRequest(object request) =>
-        new(JsonSerializer.Serialize(request), Encoding.UTF8, "application/json");
+        new(JsonSerializer.Serialize(request, RequestOptions), Encoding.UTF8, "application/json");
 
     private static async Task<T> ReadResultAsync<T>(HttpResponseMessage response, CancellationToken cancel)
     {
@@ -55,88 +64,78 @@ public sealed class DivoomClient : IDisposable
     // Service
     //--------------------------------------------------------------------------------
 
-    private static HttpClient CreateServiceClient() => new() { BaseAddress = new("http://app.divoom-gz.com"), Timeout = DefaultTimeout };
-
     public static async Task<DeviceListResult> GetDeviceListAsync(CancellationToken cancel = default)
     {
-        using var client = CreateServiceClient();
-        var response = await client.GetAsync("Device/ReturnSameLANDevice", cancel).ConfigureAwait(false);
+        using var response = await ServiceClient.GetAsync("Device/ReturnSameLANDevice", cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceListResult>(response, cancel).ConfigureAwait(false);
     }
 
     public static async Task<FontListResult> GetFontListAsync(CancellationToken cancel = default)
     {
-        using var client = CreateServiceClient();
-        var response = await client.GetAsync("Device/GetTimeDialFontList", cancel).ConfigureAwait(false);
+        using var response = await ServiceClient.GetAsync("Device/GetTimeDialFontList", cancel).ConfigureAwait(false);
         return await ReadResultAsync<FontListResult>(response, cancel).ConfigureAwait(false);
     }
 
     public static async Task<ClockTypeResult> GetClockTypeAsync(CancellationToken cancel = default)
     {
-        using var client = CreateServiceClient();
-        var response = await client.GetAsync("Channel/GetDialType", cancel).ConfigureAwait(false);
+        using var response = await ServiceClient.GetAsync("Channel/GetDialType", cancel).ConfigureAwait(false);
         return await ReadResultAsync<ClockTypeResult>(response, cancel).ConfigureAwait(false);
     }
 
     public static async Task<ClockListResult> GetClockListAsync(string dialType, string? deviceType, int page, CancellationToken cancel = default)
     {
-        using var client = CreateServiceClient();
         using var request = CreateRequest(new
         {
             DialType = dialType,
             DeviceType = deviceType,
             Page = page
         });
-        var response = await client.PostAsync("Channel/GetDialList", request, cancel).ConfigureAwait(false);
+        using var response = await ServiceClient.PostAsync("Channel/GetDialList", request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<ClockListResult>(response, cancel).ConfigureAwait(false);
     }
 
     public static async Task<Lcd5ClockListResult> GetLcd5ClockListAsync(int page, CancellationToken cancel = default)
     {
-        using var client = CreateServiceClient();
         using var request = CreateRequest(new
         {
             Page = page
         });
-        var response = await client.PostAsync("Channel/Get5LcdClockListForCommon", request, cancel).ConfigureAwait(false);
+        using var response = await ServiceClient.PostAsync("Channel/Get5LcdClockListForCommon", request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<Lcd5ClockListResult>(response, cancel).ConfigureAwait(false);
     }
 
     public static async Task<Lcd5ClockInfoResult> GetLcd5ClockInfoAsync(int deviceId, string deviceType, CancellationToken cancel = default)
     {
-        using var client = CreateServiceClient();
         using var request = CreateRequest(new
         {
             DeviceId = deviceId,
             DeviceType = deviceType
         });
-        var response = await client.PostAsync("Channel/Get5LcdInfoV2", request, cancel).ConfigureAwait(false);
+        using var response = await ServiceClient.PostAsync("Channel/Get5LcdInfoV2", request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<Lcd5ClockInfoResult>(response, cancel).ConfigureAwait(false);
     }
 
     public static async Task<ImageListResult> GetUploadImageListAsync(int deviceId, string deviceMac, int page = 1, CancellationToken cancel = default)
     {
-        using var client = CreateServiceClient();
         using var request = CreateRequest(new
         {
             DeviceId = deviceId,
             DeviceMac = deviceMac,
             Page = page
         });
-        var response = await client.PostAsync("Device/GetImgUploadList", request, cancel).ConfigureAwait(false);
+        using var response = await ServiceClient.PostAsync("Device/GetImgUploadList", request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<ImageListResult>(response, cancel).ConfigureAwait(false);
     }
 
     public static async Task<ImageListResult> GetLikeImageListAsync(int deviceId, string deviceMac, int page = 1, CancellationToken cancel = default)
     {
-        using var client = CreateServiceClient();
         using var request = CreateRequest(new
         {
             DeviceId = deviceId,
             DeviceMac = deviceMac,
             Page = page
         });
-        var response = await client.PostAsync("Device/GetImgLikeList", request, cancel).ConfigureAwait(false);
+        using var response = await ServiceClient.PostAsync("Device/GetImgLikeList", request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<ImageListResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -150,7 +149,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Device/SysReboot"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<IndexResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -164,7 +163,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Channel/GetIndex"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<IndexResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -175,7 +174,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Channel/SetIndex",
             SelectIndex = (int)index
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -191,7 +190,7 @@ public sealed class DivoomClient : IDisposable
             ChannelType = (int)channelType,
             LcdIndependence = lcdId
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<IndexResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -202,7 +201,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Channel/Set5LcdWholeClockId",
             ClockId = clockId
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -216,7 +215,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Channel/GetClockInfo"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<ClockResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -229,7 +228,7 @@ public sealed class DivoomClient : IDisposable
             LcdIndependence = lcdId,
             LcdIndex = lcdIndex
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -246,7 +245,7 @@ public sealed class DivoomClient : IDisposable
             LcdIndependence = lcdId,
             LcdIndex = lcdIndex
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -263,7 +262,7 @@ public sealed class DivoomClient : IDisposable
             LcdIndependence = lcdId,
             LcdIndex = lcdIndex
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -280,7 +279,7 @@ public sealed class DivoomClient : IDisposable
             LcdIndependence = lcdId,
             LcdIndex = lcdIndex
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -299,7 +298,7 @@ public sealed class DivoomClient : IDisposable
                 DispData = new[] { x.CpuUsed, x.GpuUsed, x.CpuTemperature, x.GpuTemperature, x.MemoryUsed, x.DiskTemperature }
             })
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -309,6 +308,11 @@ public sealed class DivoomClient : IDisposable
 
     public async Task<DeviceResult> TimerToolAsync(bool enable, int second, CancellationToken cancel = default)
     {
+        if (second < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(second), second, "Value of 'second' must not be negative.");
+        }
+
         using var request = CreateRequest(new
         {
             Command = "Tools/SetTimer",
@@ -316,7 +320,7 @@ public sealed class DivoomClient : IDisposable
             Second = second % 60,
             Status = enable ? 1 : 0
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -327,7 +331,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Tools/SetStopWatch",
             Status = (int)command
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -339,7 +343,7 @@ public sealed class DivoomClient : IDisposable
             BlueScore = blue,
             RedScore = red
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -350,7 +354,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Tools/SetNoiseStatus",
             NoiseStatus = enable ? 1 : 0
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -364,7 +368,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Device/GetDeviceTime"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<TimeResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -374,7 +378,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Device/GetWeatherInfo"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<WeatherResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -387,7 +391,7 @@ public sealed class DivoomClient : IDisposable
             OffTimeInCycle = offTime,
             PlayTotalTime = totalTime
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -398,7 +402,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Channel/OnOffScreen",
             OnOff = on ? 1 : 0
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -409,7 +413,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Channel/SetBrightness",
             Brightness = brightness
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -420,7 +424,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Device/SetScreenRotationAngle",
             Mode = (int)rotation
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -431,7 +435,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Device/SetMirrorMode",
             Mode = on ? 1 : 0
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -442,7 +446,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Device/SetHighLightMode",
             Mode = on ? 1 : 0
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -455,7 +459,7 @@ public sealed class DivoomClient : IDisposable
             GValue = green,
             BValue = blue
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -472,7 +476,7 @@ public sealed class DivoomClient : IDisposable
             SelectLightIndex = (int)index,
             LightList = effect.Select(static x => new { SelectEffect = x })
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -482,7 +486,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Channel/GetAllConf"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<ConfigResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -494,7 +498,7 @@ public sealed class DivoomClient : IDisposable
             Longitude = lon,
             Latitude = lat
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -505,7 +509,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Sys/TimeZone",
             TimeZoneValue = timezone
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -516,7 +520,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Device/SetUTC",
             Utc = utc.ToUnixTimeSeconds()
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -527,7 +531,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Device/SetDisTempMode",
             Mode = (int)mode
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -538,7 +542,7 @@ public sealed class DivoomClient : IDisposable
             Command = "Device/SetTime24Flag",
             Mode = (int)mode
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -552,7 +556,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Draw/GetHttpGifId"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<PictureIdResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -562,7 +566,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Draw/ResetHttpGifId"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -585,7 +589,7 @@ public sealed class DivoomClient : IDisposable
             PicSpeed = speed,
             PicData = data
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -597,7 +601,7 @@ public sealed class DivoomClient : IDisposable
             FileId = fileId,
             LcdArray = array
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -628,7 +632,7 @@ public sealed class DivoomClient : IDisposable
             color,
             align = (int)alignment
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -638,7 +642,7 @@ public sealed class DivoomClient : IDisposable
         {
             Command = "Draw/ClearHttpText"
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -664,7 +668,7 @@ public sealed class DivoomClient : IDisposable
                 align = (int)x.Alignment
             })
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -676,7 +680,7 @@ public sealed class DivoomClient : IDisposable
             FileType = (int)fileType,
             FileName = fileName
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -688,7 +692,7 @@ public sealed class DivoomClient : IDisposable
             LcdArray = array,
             FileName = urls
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 
@@ -703,7 +707,7 @@ public sealed class DivoomClient : IDisposable
             LCD3GifFile = lcd4,
             LCD4GifFile = lcd5
         });
-        var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
+        using var response = await client.PostAsync(PostUrl, request, cancel).ConfigureAwait(false);
         return await ReadResultAsync<DeviceResult>(response, cancel).ConfigureAwait(false);
     }
 }

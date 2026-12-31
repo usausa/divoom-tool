@@ -62,10 +62,6 @@ divoom lcd5 list -p 1
 ```
 
 ```
-divoom lcd5 info
-```
-
-```
 divoom lcd5 info -d 300000000
 ```
 
@@ -126,23 +122,23 @@ divoom monitor update -h 192.168.1.101 -d "50 %,10 %,60 C,35 C,40 %,45 C"
 | noise | ✅ | ✅ | Noise status tool |
 
 ```
-dovoom timer start -h 192.168.1.101 -s 30
-dovoom timer stop -h 192.168.1.101
+divoom timer start -h 192.168.1.101 -s 30
+divoom timer stop -h 192.168.1.101
 ```
 
 ```
-dovoom watch start -h 192.168.1.102
-dovoom watch stop -h 192.168.1.102
-dovoom watch reset -h 192.168.1.102
+divoom watch start -h 192.168.1.102
+divoom watch stop -h 192.168.1.102
+divoom watch reset -h 192.168.1.102
 ```
 
 ```
-dovoom score -h 192.168.1.101 -r 123 -b 456
+divoom score -h 192.168.1.101 -r 123 -b 456
 ```
 
 ```
-dovoom noise start -h 192.168.1.101
-dovoom noise stop -h 192.168.1.101
+divoom noise start -h 192.168.1.101
+divoom noise stop -h 192.168.1.101
 ```
 
 ## Image/Text
